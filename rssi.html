@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>RSSI Measurement — Baseline &amp; Campus Map</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#1565c0;font-family:system-ui,sans-serif;touch-action:none;color:#fff}
+  canvas{display:block;width:100%;height:100%}
+  #map{position:fixed;inset:0;display:none;z-index:2}
+  #mapNotice{position:fixed;inset:0;display:none;z-index:3;background:rgba(10,25,50,.92);color:#fff;
+             align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:24px;gap:12px}
+  #hud{position:fixed;left:12px;top:12px;z-index:10;color:#fff;font-size:13px;background:rgba(10,25,55,.82);
+       padding:10px 12px;border-radius:10px;line-height:1.45;max-width:calc(100vw - 145px);border:1px solid rgba(255,255,255,.2)}
+  #controls{position:fixed;left:12px;top:94px;z-index:10;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100vw - 140px)}
+  #controls button, #controls select{padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.5);
+                                     background:rgba(10,25,55,.88);color:#fff;font-size:12px;font-weight:600;cursor:pointer}
+  .pad{position:fixed;bottom:18px;z-index:10;display:flex;gap:10px}
+  #left{left:14px} #right{right:14px}
+  .pad button{width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.6);background:rgba(255,255,255,.15);color:#fff;font-size:26px;user-select:none;-webkit-user-select:none}
+  .pad button:active{background:rgba(255,255,255,.4)}
+  @media (hover:hover) and (pointer:fine){.pad{display:none}}
+  #measure{position:fixed;right:14px;top:50%;transform:translateY(-50%);z-index:10;padding:14px 18px;border-radius:12px;border:2px solid #fff;background:#ff1744;color:#fff;font-size:16px;font-weight:700;cursor:pointer;user-select:none}
+  #measure:active{background:#ff5252}
+  #measure:disabled{opacity:.6;cursor:wait}
+  #navLinks{position:fixed;left:12px;bottom:12px;z-index:10;display:flex;gap:8px}
+  #navLinks a{color:#fff;text-decoration:none;font-size:13px;background:rgba(10,25,55,.8);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25)}
+  @media (hover:none){#navLinks{bottom:96px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="map"></div>
+<div id="mapNotice">
+  <h3 style="margin:0">Google Maps API Key Needed</h3>
+  <p style="margin:0;max-width:340px;opacity:.85;font-size:14px">
+    Paste your Google Maps JavaScript API key into <code>GOOGLE_MAPS_API_KEY</code> inside <code>firebase_config.js</code> to view live campus GPS &amp; RSSI pins.
+  </p>
+  <button onclick="toggleMap()" style="padding:8px 16px;border-radius:8px;border:none;background:#29b6f6;color:#000;font-weight:700;cursor:pointer">Return to Compass Grid</button>
+</div>
+
+<div id="hud">
+  <div id="info">RSSI: --</div>
+  <div id="gpsInfo">GPS: waiting... · Tap Measure RSSI (or Space) to log Baseline</div>
+</div>
+
+<div id="controls">
+  <button id="toggleView">Google Maps</button>
+  <select id="sourceMode">
+    <option value="auto">Auto (ESP32 Cloud → Phone Ping)</option>
+    <option value="esp32_fb">ESP32 via Firebase (/esp32_live)</option>
+    <option value="ping">Phone Browser Ping Proxy</option>
+    <option value="sim">Simulated RSSI</option>
+  </select>
+  <button id="exportCsv">Export CSV</button>
+  <button id="clearData">Clear</button>
+</div>
+
+<div class="pad" id="left"><button data-k="turnL">⟲</button><button data-k="turnR">⟳</button></div>
+<div class="pad" id="right"><button data-k="back">▼</button><button data-k="fwd">▲</button></div>
+<button id="measure">Measure RSSI</button>
+
+<div id="navLinks">
+  <a href="index.html">&larr; Home</a>
+  <a href="compass_grid.html">Live Heatmap</a>
+</div>
+
+<script src="firebase_config.js"></script>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const info = document.getElementById('info'), gpsInfo = document.getElementById('gpsInfo');
+const mapEl = document.getElementById('map'), mapNotice = document.getElementById('mapNotice');
+const sourceModeEl = document.getElementById('sourceMode');
+
+let W, H, dpr, mapMode = false;
+function resize(){
+  dpr = window.devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight;
+  cv.width = W*dpr; cv.height = H*dpr;
+}
+addEventListener('resize', resize); resize();
+
+const S = 60;
+let px = 0, py = 0, th = 0;
+let currentLat = null, currentLng = null;
+let lastRssi = null, lastSource = 'ready';
+
+const marks = JSON.parse(localStorage.getItem('rssi_marks_fb') || '[]');
+
+function rssiColor(r){
+  return r > -60 ? '#00e676' : r > -75 ? '#ffea00' : '#ff1744';
+}
+
+// --- Google Maps ---
+let gMap = null, userMarker = null, mapMarkers = [], mapsReady = false;
+
+window.initMap = function(){
+  mapsReady = true;
+  const center = { lat: currentLat || 33.6844, lng: currentLng || 73.0479 };
+  gMap = new google.maps.Map(mapEl, {
+    center,
+    zoom: 18,
+    mapTypeId: 'hybrid'
+  });
+  userMarker = new google.maps.Marker({
+    map: gMap,
+    position: center,
+    title: 'You are here',
+    icon: {
+      path: google.maps.SymbolPath.CIRCLE,
+      scale: 9, fillColor: '#29b6f6', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3
+    }
+  });
+  marks.forEach(addMapPin);
+};
+CampusDB.loadGoogleMaps('initMap');
+
+function addMapPin(m){
+  if (!gMap || m.lat == null || m.lng == null) return;
+  const pin = new google.maps.Marker({
+    map: gMap,
+    position: { lat: m.lat, lng: m.lng },
+    title: `${m.r} dBm | ${m.timeSlot} | ${m.timestamp}`,
+    icon: {
+      path: google.maps.SymbolPath.CIRCLE,
+      scale: 7, fillColor: rssiColor(m.r), fillOpacity: 0.92, strokeColor: '#fff', strokeWeight: 2
+    }
+  });
+  const iw = new google.maps.InfoWindow({
+    content: `<div style="color:#000;font-size:13px"><b>${m.r} dBm</b> (${m.ssid || 'eduroam'})<br>BSSID: ${m.bssid || 'N/A'} · Ch: ${m.channel || 0}<br>Time: ${m.timestamp} (${m.timeSlot})</div>`
+  });
+  pin.addListener('click', () => iw.open(gMap, pin));
+  mapMarkers.push(pin);
+}
+
+if ('geolocation' in navigator) {
+  navigator.geolocation.watchPosition(pos => {
+    currentLat = pos.coords.latitude;
+    currentLng = pos.coords.longitude;
+    gpsInfo.textContent = `GPS: ${currentLat.toFixed(5)}, ${currentLng.toFixed(5)} (±${Math.round(pos.coords.accuracy)}m)`;
+    if (gMap && userMarker) {
+      const p = { lat: currentLat, lng: currentLng };
+      userMarker.setPosition(p);
+      gMap.panTo(p);
+    }
+  }, err => {
+    gpsInfo.textContent = `GPS: ${err.message} (grid mode active)`;
+  }, { enableHighAccuracy: true });
+}
+
+function toggleMap(){
+  mapMode = !mapMode;
+  document.getElementById('toggleView').textContent = mapMode ? 'Compass Grid' : 'Google Maps';
+  document.querySelectorAll('.pad').forEach(p => p.style.visibility = mapMode ? 'hidden' : 'visible');
+  if (mapMode) {
+    if (mapsReady && gMap) {
+      mapEl.style.display = 'block';
+      mapNotice.style.display = 'none';
+    } else {
+      mapEl.style.display = 'none';
+      mapNotice.style.display = 'flex';
+    }
+  } else {
+    mapEl.style.display = 'none';
+    mapNotice.style.display = 'none';
+  }
+}
+document.getElementById('toggleView').onclick = toggleMap;
+
+async function getReading(){
+  const mode = sourceModeEl.value;
+
+  if (mode === 'auto' || mode === 'esp32_fb') {
+    const esp = await CampusDB.getLatestEsp32Reading();
+    // Accept ESP32 reading if updated within last 30 seconds
+    if (esp && (!esp.epoch || (Date.now()/1000 - esp.epoch) < 30)) {
+      lastSource = 'ESP32-Firebase';
+      return esp;
+    }
+  }
+
+  if (mode === 'auto' || mode === 'ping') {
+    const probe = await CampusDB.measureBrowserPing();
+    lastSource = `phone-ping (${probe.pingMs}ms)`;
+    return {
+      ssid: CAMPUS_CONFIG.TARGET_SSID,
+      bssid: 'phone-browser',
+      channel: 0,
+      rssi: probe.score,
+      ping_ms: probe.pingMs,
+      timestamp: new Date().toISOString()
+    };
+  }
+
+  lastSource = 'simulated';
+  const d = Math.hypot(px, py) / S;
+  return {
+    ssid: CAMPUS_CONFIG.TARGET_SSID,
+    bssid: '00:00:00:00:00:00',
+    channel: 0,
+    rssi: Math.round(-45 - 3 * d + (Math.random() * 6 - 3)),
+    ping_ms: null,
+    timestamp: new Date().toISOString()
+  };
+}
+
+async function measure(){
+  const btn = document.getElementById('measure');
+  btn.disabled = true; btn.textContent = 'Saving...';
+  const reading = await getReading();
+  const now = new Date();
+  const cx = Math.round(px / S), cy = Math.round(-py / S);
+
+  lastRssi = reading.rssi;
+  const entry = {
+    x: px, y: py,
+    cell_x: cx, cell_y: cy,
+    lat: currentLat, lng: currentLng,
+    r: reading.rssi,
+    ssid: reading.ssid || CAMPUS_CONFIG.TARGET_SSID,
+    bssid: reading.bssid || 'unknown',
+    channel: reading.channel || 0,
+    ping_ms: reading.ping_ms ?? null,
+    timestamp: reading.timestamp || now.toISOString(),
+    timeSlot: CampusDB.getTimeSlot(now),
+    source: lastSource
+  };
+
+  marks.push(entry);
+  localStorage.setItem('rssi_marks_fb', JSON.stringify(marks));
+  addMapPin(entry);
+
+  try {
+    await CampusDB.saveBaselineReading({
+      timestamp: entry.timestamp,
+      time_slot: entry.timeSlot,
+      ssid: entry.ssid,
+      bssid: entry.bssid,
+      channel: entry.channel,
+      rssi: entry.r,
+      ping_ms: entry.ping_ms,
+      lat: entry.lat,
+      lng: entry.lng,
+      cell_x: entry.cell_x,
+      cell_y: entry.cell_y,
+      source: entry.source
+    });
+  } catch (e) {
+    console.error('Firebase save failed:', e);
+  }
+
+  btn.disabled = false; btn.textContent = 'Measure RSSI';
+}
+
+document.getElementById('measure').addEventListener('click', measure);
+addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); measure(); }
+});
+
+document.getElementById('exportCsv').addEventListener('click', async () => {
+  const rowsData = await CampusDB.getAllBaselineReadings();
+  const header = 'timestamp,time_slot,ssid,bssid,channel,rssi,ping_ms,lat,lng,cell_x,cell_y,source\n';
+  const rows = rowsData.map(m =>
+    `${m.timestamp},${m.time_slot},${m.ssid},${m.bssid},${m.channel},${m.rssi},${m.ping_ms ?? ''},${m.lat ?? ''},${m.lng ?? ''},${m.cell_x},${m.cell_y},${m.source}`
+  ).join('\n');
+  const blob = new Blob([header + rows], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `campus_rssi_firebase_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+});
+
+document.getElementById('clearData').addEventListener('click', async () => {
+  marks.length = 0;
+  localStorage.removeItem('rssi_marks_fb');
+  mapMarkers.forEach(m => m.setMap(null));
+  mapMarkers = [];
+  await CampusDB.clearAll();
+});
+
+// --- Grid & Compass Engine ---
+const keys = {fwd:0, back:0, turnL:0, turnR:0};
+const map = {w:'fwd',arrowup:'fwd',s:'back',arrowdown:'back',a:'turnL',arrowleft:'turnL',d:'turnR',arrowright:'turnR'};
+addEventListener('keydown', e => { const k = map[e.key.toLowerCase()]; if(k){keys[k]=1; e.preventDefault();} });
+addEventListener('keyup',   e => { const k = map[e.key.toLowerCase()]; if(k) keys[k]=0; });
+document.querySelectorAll('button[data-k]').forEach(b => {
+  const k = b.dataset.k;
+  b.addEventListener('pointerdown', e => { keys[k]=1; b.setPointerCapture(e.pointerId); });
+  ['pointerup','pointercancel'].forEach(ev => b.addEventListener(ev, () => keys[k]=0));
+});
+
+function drawCompass(cx, cy, r){
+  ctx.save(); ctx.translate(cx, cy);
+  ctx.fillStyle = 'rgba(10,40,90,.75)'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.fill(); ctx.stroke();
+  ctx.rotate(-th);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `bold ${r*0.26}px system-ui`;
+  [['N',0],['E',90],['S',180],['W',270]].forEach(([t,a]) => {
+    ctx.save(); ctx.rotate(a*Math.PI/180); ctx.translate(0,-r*0.78);
+    ctx.fillStyle = t==='N' ? '#ff5252' : '#fff'; ctx.fillText(t,0,0); ctx.restore();
+  });
+  for(let a=0;a<360;a+=30){
+    ctx.save(); ctx.rotate(a*Math.PI/180);
+    ctx.strokeStyle='rgba(255,255,255,.5)'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(0,-r*0.95); ctx.lineTo(0,-r*0.88); ctx.stroke(); ctx.restore();
+  }
+  const n = r*0.55, w = r*0.13;
+  ctx.fillStyle = '#ff1744'; ctx.beginPath(); ctx.moveTo(0,-n); ctx.lineTo(w,0); ctx.lineTo(-w,0); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#eee'; ctx.beginPath(); ctx.moveTo(0,n); ctx.lineTo(w,0); ctx.lineTo(-w,0); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.save(); ctx.translate(cx,cy); ctx.fillStyle='#fff';
+  ctx.beginPath(); ctx.arc(0,0,r*0.06,0,Math.PI*2); ctx.fill(); ctx.restore();
+}
+
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(0.05, (now-last)/1000); last = now;
+  th += (keys.turnR - keys.turnL) * 1.8 * dt;
+  const v = (keys.fwd - keys.back) * 200 * dt;
+  px += Math.sin(th) * v; py -= Math.cos(th) * v;
+
+  if (!mapMode) {
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.fillStyle = '#1565c0'; ctx.fillRect(0,0,W,H);
+
+    const sx = W/2, sy = H*0.8, R = Math.hypot(W,H);
+    ctx.save();
+    ctx.translate(sx, sy); ctx.rotate(-th); ctx.translate(-px, -py);
+    ctx.lineWidth = 1.5;
+    for(let x = Math.floor((px-R)/S)*S; x <= px+R; x += S){
+      ctx.strokeStyle = x===0 ? 'rgba(255,255,255,.8)' : 'rgba(255,255,255,.25)';
+      ctx.beginPath(); ctx.moveTo(x, py-R); ctx.lineTo(x, py+R); ctx.stroke();
+    }
+    for(let y = Math.floor((py-R)/S)*S; y <= py+R; y += S){
+      ctx.strokeStyle = y===0 ? 'rgba(255,255,255,.8)' : 'rgba(255,255,255,.25)';
+      ctx.beginPath(); ctx.moveTo(px-R, y); ctx.lineTo(px+R, y); ctx.stroke();
+    }
+    for(const m of marks){
+      ctx.fillStyle = rssiColor(m.r);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(m.x, m.y, 8, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = '#ff1744'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+    drawCompass(W - 70, 70, 52);
+  }
+
+  const deg = ((th*180/Math.PI)%360+360)%360;
+  info.textContent = (lastRssi===null ? 'RSSI: --' : `RSSI: ${lastRssi} dBm (${lastSource})`) +
+    ` · Heading ${deg.toFixed(0)}° · Grid (${(px/S).toFixed(1)}, ${(-py/S).toFixed(1)}) · Saved: ${marks.length}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
