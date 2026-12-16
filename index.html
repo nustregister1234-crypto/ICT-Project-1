@@ -38,6 +38,11 @@
   .status.ok{border-color:#00e676;color:#69f0ae}
   .status.warn{border-color:#ffd54f;color:#ffd54f}
 </style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0a1a2e">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 </head>
 <body>
 <a id="eye" href="rssi.html">
@@ -93,5 +98,6 @@
   document.getElementById('scan').onclick = enterGrid;
   userInput.addEventListener('keydown', e => { if (e.key === 'Enter') enterGrid(); });
 </script>
+<script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
 </body>
 </html>

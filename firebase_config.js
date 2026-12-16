@@ -16,7 +16,22 @@ window.CAMPUS_CONFIG = {
   MIN_UNIQUE_PHONES: 5,
   WINDOW_SECONDS: 3600,       // 1 hour
   CHANGE_THRESHOLD_DBM: 5.0,  // Minimum dBm change required to self-update
-  DECAY_SECONDS: 7200         // Revert live override back to baseline after 2 hours
+  DECAY_SECONDS: 7200,        // Revert live override back to baseline after 2 hours
+  PING_INTERVAL_SEC: 10,      // How often each phone samples latency and votes
+
+  // ---- Phone data collection (fill these in) ----
+  // Public IP prefixes of the campus network. Open https://api.ipify.org while on
+  // eduroam and copy the start of the address, e.g. ["103.31.", "111.68.97."].
+  // Leave empty to skip the check (phones on mobile data will then NOT be filtered).
+  CAMPUS_IP_PREFIXES: ['111.68.99.'],
+  REQUIRE_CAMPUS_NETWORK: true,
+  // Real-world position of grid cell (0,0): stand at your chosen origin and read
+  // GPS (e.g. from Google Maps). x grows east, y grows north.
+  ORIGIN_LAT: 33.6422551,
+  ORIGIN_LNG: 72.9923782,
+  CELL_METERS: 10,            // Real-world size of one grid cell
+  GPS_MAX_ACCURACY_M: 25,     // Ignore GPS fixes worse than this (indoors they often are)
+  MAX_GRID_CELLS: 80          // Ignore votes this far from the origin (cells)
 };
 
 window.CampusDB = (function () {
@@ -92,26 +107,70 @@ window.CampusDB = (function () {
     return payload;
   }
 
-  // Measure real network latency from mobile browser (pings Firebase or local host)
+  // Measure real network latency from the phone's browser by timing small HTTPS
+  // requests to Firebase (or the local page in preview mode).
   async function measureBrowserPing() {
     const pingTarget = isConfigured()
       ? `${baseUrl()}/ping.json?t=`
       : `./index.html?t=`;
-    const samples = [];
-    for (let i = 0; i < 3; i++) {
+    const timeOne = async (tag) => {
       const t0 = performance.now();
       try {
-        await fetch(pingTarget + Date.now() + "_" + i, { cache: "no-store" });
-        samples.push(performance.now() - t0);
+        await fetch(pingTarget + Date.now() + "_" + tag, { cache: "no-store" });
+        return performance.now() - t0;
       } catch (e) {
-        samples.push(350);
+        return null;
       }
+    };
+    await timeOne("warm");                     // first request pays the TLS handshake: discard
+    const samples = [];
+    let lost = 0;
+    const N = 5;
+    for (let i = 0; i < N; i++) {
+      const r = await timeOne(i);
+      r === null ? lost++ : samples.push(r);
     }
+    if (!samples.length) return { offline: true, pingMs: null, lossPct: 100, score: null };
     samples.sort((a, b) => a - b);
-    const medianMs = Math.round(samples[1]);
+    const medianMs = Math.round(samples[Math.floor(samples.length / 2)]);
     // Convert RTT (ms) to dBm-equivalent quality score (-44 best to -92 worst)
     const score = Math.max(-92, Math.min(-44, Math.round(-44 - medianMs * 0.16)));
-    return { pingMs: medianMs, score };
+    return { offline: false, pingMs: medianMs, lossPct: Math.round((lost / N) * 100), score };
+  }
+
+  // Is this phone on the campus network (and not on mobile data)?
+  let _netCache = null;
+  async function checkCampusNetwork(force = false) {
+    if (!cfg.REQUIRE_CAMPUS_NETWORK) return { ok: true, reason: "network check disabled" };
+    if (_netCache && !force && Date.now() - _netCache.at < 60000) return _netCache.result;
+    let result;
+    const conn = navigator.connection;
+    if (conn && conn.type === "cellular") {
+      result = { ok: false, reason: "Mobile data detected: join eduroam" };
+    } else if (!cfg.CAMPUS_IP_PREFIXES.length) {
+      result = { ok: true, unchecked: true, reason: "network unverified (set CAMPUS_IP_PREFIXES)" };
+    } else {
+      try {
+        const res = await fetch("https://api.ipify.org?format=json", { cache: "no-store" });
+        const { ip } = await res.json();
+        const ok = cfg.CAMPUS_IP_PREFIXES.some(p => String(ip).startsWith(p));
+        result = { ok, ip, reason: ok ? "campus network" : `Not on campus Wi-Fi (${ip})` };
+      } catch (e) {
+        result = { ok: false, reason: "Could not verify network" };
+      }
+    }
+    _netCache = { at: Date.now(), result };
+    return result;
+  }
+
+  // GPS -> shared grid coordinates (cell units; x = east, y = north).
+  // Returns null until ORIGIN_LAT / ORIGIN_LNG are configured.
+  function gpsToGrid(lat, lng) {
+    if (cfg.ORIGIN_LAT == null || cfg.ORIGIN_LNG == null) return null;
+    const M_PER_DEG = 111320;
+    const north = (lat - cfg.ORIGIN_LAT) * M_PER_DEG;
+    const east = (lng - cfg.ORIGIN_LNG) * M_PER_DEG * Math.cos(cfg.ORIGIN_LAT * Math.PI / 180);
+    return { x: east / cfg.CELL_METERS, y: north / cfg.CELL_METERS };
   }
 
   // Fetch latest reading pushed by ESP32 to Firebase (/esp32_live.json)
@@ -203,7 +262,7 @@ window.CampusDB = (function () {
    * Updates heatmap cell IF AND ONLY IF >= 5 separate devices report within 1 hour
    * AND the median differs from current live_rssi by >= CHANGE_THRESHOLD_DBM.
    */
-  async function submitCrowdReport({ cell_x, cell_y, lat, lng, device_id, score }) {
+  async function submitCrowdReport({ cell_x, cell_y, lat, lng, device_id, score, ping_ms }) {
     const nowSec = Date.now() / 1000;
     const cx = Math.round(cell_x || 0);
     const cy = Math.round(cell_y || 0);
@@ -226,6 +285,7 @@ window.CampusDB = (function () {
       // Write/overwrite ONLY this phone's vote (guarantees 1 vote per unique phone)
       await fbReq(`heatmap/${cellId}/pending/${safeDev}`, "PUT", {
         score: numScore,
+        ping_ms: ping_ms ?? null,
         timestamp: nowSec
       });
       // Re-fetch cell to evaluate 5-phone quorum across all devices
@@ -241,18 +301,20 @@ window.CampusDB = (function () {
         };
       }
       if (!db.heatmap[cellId].pending) db.heatmap[cellId].pending = {};
-      db.heatmap[cellId].pending[safeDev] = { score: numScore, timestamp: nowSec };
+      db.heatmap[cellId].pending[safeDev] = { score: numScore, ping_ms: ping_ms ?? null, timestamp: nowSec };
       cell = db.heatmap[cellId];
       saveLocal(db);
     }
 
     const pendingObj = cell.pending || {};
     const validScores = [];
+    const validPings = [];
     const expiredDevs = [];
 
     for (const [dev, v] of Object.entries(pendingObj)) {
       if (v && (nowSec - Number(v.timestamp)) <= cfg.WINDOW_SECONDS) {
         validScores.push(Number(v.score));
+        if (v.ping_ms != null) validPings.push(Number(v.ping_ms));
       } else {
         expiredDevs.push(dev);
       }
@@ -285,6 +347,7 @@ window.CampusDB = (function () {
       uniquePhones = 0;
       const patch = {
         live_rssi: currentLive,
+        live_ping_ms: validPings.length ? Math.round(median(validPings)) : null,
         last_updated: nowSec,
         update_count: (cell.update_count || 0) + 1,
         pending: null
@@ -339,6 +402,7 @@ window.CampusDB = (function () {
         lng: c.lng ?? null,
         baseline_rssi: Number(c.baseline_rssi),
         live_rssi: stale ? Number(c.baseline_rssi) : Number(c.live_rssi),
+        live_ping_ms: stale ? null : (c.live_ping_ms ?? null),
         pending_phones: pendingCount,
         required_phones: cfg.MIN_UNIQUE_PHONES,
         update_count: c.update_count || 0,
@@ -406,6 +470,8 @@ window.CampusDB = (function () {
     getTimeSlot,
     registerUser,
     measureBrowserPing,
+    checkCampusNetwork,
+    gpsToGrid,
     getLatestEsp32Reading,
     saveBaselineReading,
     submitCrowdReport,

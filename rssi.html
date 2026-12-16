@@ -27,6 +27,11 @@
   #navLinks a{color:#fff;text-decoration:none;font-size:13px;background:rgba(10,25,55,.8);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25)}
   @media (hover:none){#navLinks{bottom:96px}}
 </style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0a1a2e">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -355,5 +360,6 @@ function frame(now){
 }
 requestAnimationFrame(frame);
 </script>
+<script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
 </body>
 </html>
