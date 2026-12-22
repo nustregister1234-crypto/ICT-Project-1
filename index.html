@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Campus Wi-Fi Scanner</title>
 <style>
   :root{--accent:#29b6f6;--accent2:#1565c0}
@@ -37,6 +37,12 @@
   .status{font-size:12px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);text-align:center}
   .status.ok{border-color:#00e676;color:#69f0ae}
   .status.warn{border-color:#ffd54f;color:#ffd54f}
+  /* phone layout */
+  html,body{height:auto}
+  body{min-height:100vh;min-height:100dvh;padding:calc(76px + env(safe-area-inset-top,0px)) 20px calc(24px + env(safe-area-inset-bottom,0px))}
+  #eye{position:absolute;top:calc(16px + env(safe-area-inset-top,0px));min-height:24px}
+  .login-box input{font-size:16px}
+  #scan{touch-action:manipulation}
 </style>
 </head>
 <body>

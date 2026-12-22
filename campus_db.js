@@ -125,7 +125,7 @@ window.CampusDB = (function () {
     onLocation(f) { subs.push(f); f(current()); },
     attachLocation(map, marker) {
       const btn = document.createElement("button");
-      btn.style.cssText = "margin:12px;padding:8px 12px;border:0;border-radius:8px;background:#fff;color:#000;font-weight:600;cursor:pointer";
+      btn.style.cssText = "margin:12px 12px calc(150px + env(safe-area-inset-bottom,0px));padding:12px;border:0;border-radius:8px;background:#fff;color:#000;font-weight:600;cursor:pointer";
       btn.onclick = () => { setManual(null); if (gps) map.panTo({ lat: gps.lat, lng: gps.lng }); };
       map.controls[google.maps.ControlPosition.BOTTOM_CENTER].push(btn);
       map.addListener("click", e => setManual({ lat: e.latLng.lat(), lng: e.latLng.lng() }));

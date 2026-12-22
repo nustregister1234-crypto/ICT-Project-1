@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>RSSI Measurement — Baseline &amp; Campus Map</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#1565c0;font-family:system-ui,sans-serif;touch-action:none;color:#fff}
@@ -26,6 +26,16 @@
   #navLinks{position:fixed;left:12px;bottom:12px;z-index:10;display:flex;gap:8px}
   #navLinks a{color:#fff;text-decoration:none;font-size:13px;background:rgba(10,25,55,.8);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25)}
   @media (hover:none){#navLinks{bottom:96px}}
+  /* phone layout */
+  #top{position:fixed;z-index:10;left:calc(10px + env(safe-area-inset-left,0px));right:calc(10px + env(safe-area-inset-right,0px));top:calc(10px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none}
+  #top>*{position:static;max-width:100%;box-sizing:border-box;pointer-events:auto}
+  #top button,#top select{min-height:44px;font-size:14px;touch-action:manipulation}
+  .pad{bottom:calc(14px + env(safe-area-inset-bottom,0px))}
+  .pad button{touch-action:none;-webkit-touch-callout:none}
+  #navLinks,#navLinks{left:50%;transform:translateX(-50%);white-space:nowrap;bottom:calc(14px + env(safe-area-inset-bottom,0px))}
+  #navLinks a{padding:12px 14px}
+  @media (hover:none){#navLinks{bottom:calc(92px + env(safe-area-inset-bottom,0px))}}
+  #measure{left:50%;right:auto;top:auto;transform:translateX(-50%);bottom:calc(148px + env(safe-area-inset-bottom,0px));min-width:220px;min-height:52px;white-space:nowrap;touch-action:manipulation}
 </style>
 </head>
 <body>
@@ -39,6 +49,7 @@
   <button onclick="toggleMap()" style="padding:8px 16px;border-radius:8px;border:none;background:#29b6f6;color:#000;font-weight:700;cursor:pointer">Return to Compass Grid</button>
 </div>
 
+<div id="top">
 <div id="hud">
   <div id="info">RSSI: --</div>
   <div id="gpsInfo">GPS: waiting... · Tap Measure RSSI (or Space) to log Baseline</div>
@@ -51,6 +62,7 @@
   </select>
   <button id="exportCsv">Export CSV</button>
   <button id="clearData">Clear my dots</button>
+</div>
 </div>
 
 <div class="pad" id="left"><button data-k="turnL">⟲</button><button data-k="turnR">⟳</button></div>
@@ -97,7 +109,10 @@ window.initMap = function(){
   gMap = new google.maps.Map(mapEl, {
     center,
     zoom: 18,
-    mapTypeId: 'hybrid'
+    mapTypeId: 'hybrid',
+    mapTypeControl: false,
+    fullscreenControl: false,
+    gestureHandling: 'greedy'
   });
   userMarker = new google.maps.Marker({
     map: gMap,
@@ -284,7 +299,7 @@ function frame(now){
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.fillStyle = '#1565c0'; ctx.fillRect(0,0,W,H);
 
-    const sx = W/2, sy = H*0.8, R = Math.hypot(W,H);
+    const sx = W/2, sy = H*0.6, R = Math.hypot(W,H);
     ctx.save();
     ctx.translate(sx, sy); ctx.rotate(-th); ctx.translate(-px, -py);
     ctx.lineWidth = 1.5;
@@ -305,7 +320,7 @@ function frame(now){
 
     ctx.fillStyle = '#ff1744'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI*2); ctx.fill(); ctx.stroke();
-    drawCompass(W - 70, 70, 52);
+    drawCompass(W - 54, document.getElementById('top').getBoundingClientRect().bottom + 52, 42);
   }
 
   const deg = ((th*180/Math.PI)%360+360)%360;
