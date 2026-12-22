@@ -3,415 +3,68 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Compass Grid — Live Campus Wi-Fi Heatmap</title>
-<style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#1565c0;font-family:system-ui,sans-serif;touch-action:none;color:#fff}
-  canvas{display:block;width:100%;height:100%}
-  #map{position:fixed!important;inset:0;width:100%;height:100%;display:none;z-index:2}
-  #mapNotice{position:fixed;inset:0;display:none;z-index:3;background:rgba(10,25,50,.92);color:#fff;
-             align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:24px;gap:12px}
-  #hud{position:fixed;left:12px;top:12px;z-index:10;background:rgba(10,25,55,.82);padding:10px 13px;
-       border-radius:12px;font-size:13px;line-height:1.45;max-width:calc(100vw - 145px);border:1px solid rgba(255,255,255,.2)}
-  #guideBox{color:#69f0ae;font-weight:700;margin-top:2px}
-  #quorumBox{color:#ffd54f;font-size:12px;margin-top:2px}
-  #toolbar{position:fixed;left:12px;top:116px;z-index:10;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100vw - 140px)}
-  #toolbar button{padding:7px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.45);
-                  background:rgba(10,25,55,.85);color:#fff;font-size:12px;font-weight:600;cursor:pointer}
-  #toolbar button.active{background:#00c853;border-color:#fff}
-  #demoPanel{position:fixed;left:12px;bottom:64px;z-index:10;background:rgba(10,25,55,.9);padding:10px 12px;
-             border-radius:12px;border:1px solid rgba(255,255,255,.25);font-size:12px;display:none;max-width:300px}
-  #demoPanel button{margin:4px 4px 0 0;padding:6px 9px;border-radius:6px;border:1px solid rgba(255,255,255,.4);
-                    background:rgba(41,182,246,.25);color:#fff;font-size:11px;cursor:pointer;font-weight:600}
-  .pad{position:fixed;bottom:18px;z-index:10;display:flex;gap:10px}
-  #left{left:14px} #right{right:14px}
-  .pad button{width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.6);background:rgba(255,255,255,.15);color:#fff;font-size:26px;user-select:none;-webkit-user-select:none}
-  .pad button:active{background:rgba(255,255,255,.4)}
-  @media (hover:hover) and (pointer:fine){.pad{display:none}}
-  #navLinks{position:fixed;left:12px;bottom:12px;z-index:10;display:flex;gap:8px}
-  #navLinks a{color:#fff;text-decoration:none;font-size:13px;background:rgba(10,25,55,.8);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25)}
-  @media (hover:none){#navLinks{bottom:96px} #demoPanel{bottom:142px}}
-  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;background:#00e676;
-         color:#000;font-weight:700;padding:10px 18px;border-radius:999px;font-size:13px;display:none;box-shadow:0 4px 18px rgba(0,0,0,.4)}
-  /* phone layout */
-  #top{position:fixed;z-index:10;left:calc(10px + env(safe-area-inset-left,0px));right:calc(10px + env(safe-area-inset-right,0px));top:calc(10px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none}
-  #top>*{position:static;max-width:100%;box-sizing:border-box;pointer-events:auto}
-  #top button,#top select{min-height:44px;font-size:14px;touch-action:manipulation}
-  .pad{bottom:calc(14px + env(safe-area-inset-bottom,0px))}
-  .pad button{touch-action:none;-webkit-touch-callout:none}
-  #navLinks,#navLinks{left:50%;transform:translateX(-50%);white-space:nowrap;bottom:calc(14px + env(safe-area-inset-bottom,0px))}
-  #navLinks a{padding:12px 14px}
-  @media (hover:none){#navLinks{bottom:calc(92px + env(safe-area-inset-bottom,0px))}}
-  #toast{bottom:calc(150px + env(safe-area-inset-bottom,0px));width:max-content;max-width:90vw;box-sizing:border-box}
-</style>
+<title>Campus Wi-Fi map</title>
+<link rel="stylesheet" href="map.css">
 </head>
 <body>
-<canvas id="c"></canvas>
 <div id="map"></div>
-<div id="mapNotice">
-  <h3 style="margin:0">Google Maps API Key Needed</h3>
-  <p style="margin:0;max-width:340px;opacity:.85;font-size:14px">
-    Paste your Google Maps JavaScript API key into <code>GOOGLE_MAPS_API_KEY</code> inside <code>campus_db.js</code> to display live campus maps.
-  </p>
-  <button onclick="toggleMap()" style="padding:8px 16px;border-radius:8px;border:none;background:#29b6f6;color:#000;font-weight:700;cursor:pointer">Return to Compass Grid</button>
-</div>
-
-<div id="top">
-<div id="hud">
-  <div id="info">Initializing...</div>
-  <div id="guideBox">Best Wi-Fi: loading heatmap...</div>
-  <div id="quorumBox">5-Phone Quorum (1h window): waiting...</div>
-</div>
-
-<div id="toolbar">
-  <button id="btnAuto" class="active">Auto-Scan: ON</button>
-  <button id="btnMap">Google Maps</button>
-  </div>
-</div>
-
-<div class="pad" id="left"><button data-k="turnL">⟲</button><button data-k="turnR">⟳</button></div>
-<div class="pad" id="right"><button data-k="back">▼</button><button data-k="fwd">▲</button></div>
-
-<div id="navLinks">
-  <a href="index.html">&larr; Home</a>
-  <a href="rssi.html">RSSI Admin</a>
-</div>
-<div id="toast"></div>
-
+<div class="bar" id="top"><div class="card"><b id="best">Looking for the best Wi-Fi...</b><div id="status"></div><div id="gps"></div></div></div>
+<div class="bar" id="bottom">
+<div class="row"><button id="auto">Auto-scan on</button><button id="me">My location</button></div>
+<div class="row"><a href="index.html">Home</a><a href="rssi.html">Measure signal</a></div></div>
 <script src="campus_db.js"></script>
 <script>
-const cv = document.getElementById('c'), ctx = cv.getContext('2d');
-const info = document.getElementById('info');
-const guideBox = document.getElementById('guideBox');
-const quorumBox = document.getElementById('quorumBox');
-const mapEl = document.getElementById('map');
-const mapNotice = document.getElementById('mapNotice');
-const toastEl = document.getElementById('toast');
+const $ = id => document.getElementById(id);
+const fail = msg => $('status').textContent = msg;
+let map, shapes = [], cells = [], aps = [], auto = true, busy = false, lastScan = 0;
+const colour = r => `hsl(${240 * (1 - Math.max(0, Math.min(1, (r + 85) / 40)))},95%,50%)`;
+const metres = (a, b) => Math.hypot((b.lat - a.lat) * 110900, (b.lng - a.lng) * 92700);
 
-let W, H, dpr, mapMode = false, autoPing = true;
-function resize(){
-  dpr = window.devicePixelRatio || 1;
-  W = innerWidth; H = innerHeight;
-  cv.width = W*dpr; cv.height = H*dpr;
-}
-addEventListener('resize', resize); resize();
-
-const S = 60;
-let px = 0, py = 0, th = 0;
-let currentLat = null, currentLng = null;
-let lastPingMs = null, lastEstRssi = null;
-let heatmapCells = [];
-let bestCell = null;
-
-let deviceId = CampusDB.getDeviceId();
-const username = localStorage.getItem('campus_username') || 'Guest';
-
-
-function showToast(msg, color='#00e676'){
-  toastEl.textContent = msg;
-  toastEl.style.background = color;
-  toastEl.style.display = 'block';
-  clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => toastEl.style.display = 'none', 3200);
-}
-
-function rssiColor(r, alpha=1){
-  const t = Math.max(0, Math.min(1, (r + 85) / 40));   // -85 cold, -45 hot
-  return `hsla(${240 * (1 - t)},95%,50%,${alpha})`;
-}
-let aps = [], located = false;
-cv.addEventListener('pointerdown', ev => {             // tap the grid to set where you are
-  const dx = ev.clientX - W/2, dy = ev.clientY - H*0.6;
-  px += dx*Math.cos(th) - dy*Math.sin(th);
-  py += dx*Math.sin(th) + dy*Math.cos(th);
-  located = true; submitScan();
-});
-
-function currentCell(){
-  return { cx: Math.round(px / S), cy: Math.round(-py / S) };
-}
-
-// --- Google Maps ---
-let gMap = null, userMarker = null, mapOverlays = [], mapsReady = false;
-
-window.initMap = function(){
-  mapsReady = true;
-  const center = CampusDB.location().pos || { lat: 33.6425, lng: 72.9903 };   // NUST H-12
-  gMap = new google.maps.Map(mapEl, {
-    center,
-    zoom: 18,
-    mapTypeId: 'hybrid',
-    mapTypeControl: false,
-    fullscreenControl: false,
-    gestureHandling: 'greedy'
-  });
-  userMarker = new google.maps.Marker({
-    map: gMap,
-    position: center,
-    title: 'You are here',
-    icon: {
-      path: google.maps.SymbolPath.CIRCLE,
-      scale: 9, fillColor: '#29b6f6', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3
+function draw() {
+  const here = CampusDB.location().pos;
+  const best = [...cells].sort((a, b) => b.live_rssi - a.live_rssi || (here ? metres(here, a) - metres(here, b) : 0))[0];
+  if (!best) $('best').textContent = 'No signal readings saved yet';
+  else {
+    let way = '';
+    if (here) {
+      const deg = Math.atan2((best.lng - here.lng) * 92700, (best.lat - here.lat) * 110900) * 180 / Math.PI;
+      way = `, ${Math.round(metres(here, best))} m ${['north','north-east','east','south-east','south','south-west','west','north-west'][(Math.round(deg / 45) + 8) % 8]}`;
     }
-  });
-  renderMapHeatmap();
-  CampusDB.attachLocation(gMap, userMarker);
-};
-CampusDB.loadGoogleMaps('initMap');
-
-function renderMapHeatmap(){
-  if (!gMap) return;
-  mapOverlays.forEach(o => o.setMap(null));
-  mapOverlays = [];
-
-  heatmapCells.forEach(cell => {
-    if (cell.lat == null || cell.lng == null) return;
-    const isBest = bestCell && bestCell.cell_id === cell.cell_id;
-    const circle = new google.maps.Circle({
-      map: gMap,
-      center: { lat: cell.lat, lng: cell.lng },
-      clickable: false,
-      radius: 14,
-      fillColor: rssiColor(cell.live_rssi),
-      fillOpacity: 0.45,
-      strokeColor: isBest ? '#00e5ff' : '#ffffff',
-      strokeWeight: isBest ? 3 : 1
-    });
-    const marker = new google.maps.Marker({
-      map: gMap,
-      position: { lat: cell.lat, lng: cell.lng },
-      label: { text: `${Math.round(cell.live_rssi)}`, color: '#000', fontSize: '11px', fontWeight: 'bold' },
-      title: `Live: ${cell.live_rssi} dBm | Baseline: ${cell.baseline_rssi} dBm | Pending: ${cell.pending_phones}/5`
-    });
-    const iw = new google.maps.InfoWindow({
-      content: `<div style="color:#000;font-size:13px"><b>Cell (${cell.cell_x}, ${cell.cell_y})</b>${isBest ? ' ★ BEST SPOT' : ''}<br>Live: <b>${cell.live_rssi} dBm</b><br>Baseline: ${cell.baseline_rssi} dBm<br>Pending Quorum: ${cell.pending_phones}/5 phones (1h)</div>`
-    });
-    marker.addListener('click', () => iw.open(gMap, marker));
-    mapOverlays.push(circle, marker);
-  });
-}
-
-CampusDB.onLocation(l => {
-  currentLat = l.lat;
-  currentLng = l.lng;
-});
-
-function toggleMap(){
-  mapMode = !mapMode;
-  document.getElementById('btnMap').textContent = mapMode ? 'Compass Grid' : 'Google Maps';
-  document.querySelectorAll('.pad').forEach(p => p.style.visibility = mapMode ? 'hidden' : 'visible');
-  if (mapMode) {
-    if (mapsReady && gMap) {
-      mapEl.style.display = 'block';
-      mapNotice.style.display = 'none';
-      renderMapHeatmap();
-    } else {
-      mapEl.style.display = 'none';
-      mapNotice.style.display = 'flex';
-    }
-  } else {
-    mapEl.style.display = 'none';
-    mapNotice.style.display = 'none';
+    $('best').textContent = `Best Wi-Fi: ${best.live_rssi} dBm${way}`;
   }
-}
-document.getElementById('btnMap').onclick = toggleMap;
-
-// --- Refresh Heatmap from Firebase ---
-async function refreshHeatmap(){
-  try {
-    const m = await CampusDB.getMap();
-    heatmapCells = m.cells; aps = m.aps;
-    computeBestSpot();
-    if (mapMode && gMap) renderMapHeatmap();
-  } catch (e) {
-    quorumBox.textContent = `Server error: ${e.message}`;
-  }
+  if (!map) return;
+  shapes.forEach(s => s.setMap(null));
+  shapes = cells.map(c => {
+    const sw = CampusDB.fromCell(c.cell_x - .5, c.cell_y - .5), ne = CampusDB.fromCell(c.cell_x + .5, c.cell_y + .5);
+    return new google.maps.Rectangle({ map, clickable: false, bounds: { south: sw.lat, west: sw.lng, north: ne.lat, east: ne.lng },
+      fillColor: colour(c.live_rssi), fillOpacity: .45, strokeWeight: c === best ? 3 : 0, strokeColor: '#fff' });
+  }).concat(aps.map(a => new google.maps.Marker({ map, position: { lat: a.lat, lng: a.lng }, label: 'AP', title: 'Estimated access point' })));
 }
 
-function computeBestSpot(){
-  if (!heatmapCells.length) {
-    bestCell = null;
-    guideBox.textContent = 'Best Wi-Fi: No cells yet (record in RSSI Admin)';
-    return;
-  }
-  const cur = currentCell();
-  bestCell = [...heatmapCells].sort((a, b) => {
-    if (b.live_rssi !== a.live_rssi) return b.live_rssi - a.live_rssi;
-    const da = Math.hypot(a.cell_x - cur.cx, a.cell_y - cur.cy);
-    const db = Math.hypot(b.cell_x - cur.cx, b.cell_y - cur.cy);
-    return da - db;
-  })[0];
+async function refresh() {
+  try { const m = await CampusDB.getMap(); cells = m.cells; aps = m.aps; draw(); }
+  catch (e) { fail(CampusDB.isConfigured() ? `Database error: ${e.message}` : 'Database not set up yet'); }
 }
 
-// --- Real phone scans ---
-let scanning = false;
-async function submitScan(){
-  if (!located || scanning) return;
-  scanning = true;
-  const cur = currentCell();
+async function scan() {
+  const l = CampusDB.location();
+  if (!auto || busy || l.lat == null) return;
+  busy = true; lastScan = Date.now();
   try {
     const s = await CampusDB.scanNetwork();
-    await CampusDB.submitScan({ ...s, device_id: deviceId, cell_x: cur.cx, cell_y: cur.cy, lat: currentLat, lng: currentLng });
-    lastPingMs = s.ping; lastMbps = s.mbps;
-    await refreshHeatmap();
-    const c = heatmapCells.find(c => c.cell_x === cur.cx && c.cell_y === cur.cy);
-    quorumBox.textContent = c ? `Cell (${cur.cx},${cur.cy}): ${c.pending_phones}/${c.required_phones} phones (1h)` : `Scan saved. No ESP32 baseline at (${cur.cx},${cur.cy}).`;
-  } catch (e) {
-    quorumBox.textContent = `Scan failed: ${e.message}`;
-  }
-  scanning = false;
-}
-let lastMbps = null;
-quorumBox.textContent = 'Tap the grid where you are standing to start scanning';
-setInterval(() => { if (autoPing) submitScan(); }, 60000);
-setInterval(refreshHeatmap, 30000);
-refreshHeatmap();
-
-// --- Toolbar & Demo Controls ---
-document.getElementById('btnAuto').onclick = e => {
-  autoPing = !autoPing;
-  e.target.textContent = autoPing ? 'Auto-Scan: ON' : 'Auto-Scan: OFF';
-  e.target.classList.toggle('active', autoPing);
-};
-
-// --- Controls (Keyboard + Touch) ---
-const keys = {fwd:0, back:0, turnL:0, turnR:0};
-const map = {w:'fwd',arrowup:'fwd',s:'back',arrowdown:'back',a:'turnL',arrowleft:'turnL',d:'turnR',arrowright:'turnR'};
-addEventListener('keydown', e => { const k = map[e.key.toLowerCase()]; if(k){keys[k]=1; e.preventDefault();} });
-addEventListener('keyup',   e => { const k = map[e.key.toLowerCase()]; if(k) keys[k]=0; });
-document.querySelectorAll('button[data-k]').forEach(b => {
-  const k = b.dataset.k;
-  b.addEventListener('pointerdown', e => { keys[k]=1; b.setPointerCapture(e.pointerId); });
-  ['pointerup','pointercancel'].forEach(ev => b.addEventListener(ev, () => keys[k]=0));
-});
-
-function drawCompass(cx, cy, r){
-  ctx.save(); ctx.translate(cx, cy);
-  ctx.fillStyle = 'rgba(10,40,90,.75)'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.fill(); ctx.stroke();
-  ctx.rotate(-th);
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = `bold ${r*0.26}px system-ui`;
-  [['N',0],['E',90],['S',180],['W',270]].forEach(([t,a]) => {
-    ctx.save(); ctx.rotate(a*Math.PI/180); ctx.translate(0,-r*0.78);
-    ctx.fillStyle = t==='N' ? '#ff5252' : '#fff'; ctx.fillText(t,0,0); ctx.restore();
-  });
-  for(let a=0;a<360;a+=30){
-    ctx.save(); ctx.rotate(a*Math.PI/180);
-    ctx.strokeStyle='rgba(255,255,255,.5)'; ctx.lineWidth=1.5;
-    ctx.beginPath(); ctx.moveTo(0,-r*0.95); ctx.lineTo(0,-r*0.88); ctx.stroke(); ctx.restore();
-  }
-  const n = r*0.55, w = r*0.13;
-  ctx.fillStyle = '#ff1744'; ctx.beginPath(); ctx.moveTo(0,-n); ctx.lineTo(w,0); ctx.lineTo(-w,0); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#eee'; ctx.beginPath(); ctx.moveTo(0,n); ctx.lineTo(w,0); ctx.lineTo(-w,0); ctx.closePath(); ctx.fill();
-  ctx.restore();
-  ctx.save(); ctx.translate(cx,cy); ctx.fillStyle='#fff';
-  ctx.beginPath(); ctx.arc(0,0,r*0.06,0,Math.PI*2); ctx.fill(); ctx.restore();
+    await CampusDB.submitScan({ ...s, device_id: CampusDB.getDeviceId(), lat: l.lat, lng: l.lng, ...CampusDB.toCell(l.lat, l.lng) });
+    fail(`Ping ${s.ping} ms, ${s.mbps} Mbps`);
+    await refresh();
+  } catch (e) { fail(`Scan failed: ${e.message}`); }
+  busy = false;
 }
 
-let last = performance.now();
-function frame(now){
-  const dt = Math.min(0.05, (now-last)/1000); last = now;
-  th += (keys.turnR - keys.turnL) * 1.8 * dt;
-  const v = (keys.fwd - keys.back) * 200 * dt;
-  px += Math.sin(th) * v; py -= Math.cos(th) * v;
-
-  if (!mapMode) {
-    ctx.setTransform(dpr,0,0,dpr,0,0);
-    ctx.fillStyle = '#0b1020'; ctx.fillRect(0,0,W,H);
-
-    const sx = W/2, sy = H*0.6, R = Math.hypot(W,H);
-    ctx.save();
-    ctx.translate(sx, sy); ctx.rotate(-th); ctx.translate(-px, -py);
-
-    // 1. Heatmap Glow Tiles
-    for (const cell of heatmapCells) {
-      const wx = cell.cell_x * S;
-      const wy = -cell.cell_y * S;
-      const grad = ctx.createRadialGradient(wx, wy, 6, wx, wy, S * 0.95);
-      grad.addColorStop(0, rssiColor(cell.live_rssi, 0.72));
-      grad.addColorStop(1, rssiColor(cell.live_rssi, 0.0));
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.arc(wx, wy, S * 0.95, 0, Math.PI * 2); ctx.fill();
-    }
-
-    for (const a of aps) {
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(a.x*S, -a.y*S, 6, 0, Math.PI*2); ctx.fill();
-      ctx.font = 'bold 11px system-ui'; ctx.textAlign = 'center'; ctx.fillText('AP (est.)', a.x*S, -a.y*S - 12);
-    }
-
-    // 2. Grid Lines
-    ctx.lineWidth = 1.5;
-    for(let x = Math.floor((px-R)/S)*S; x <= px+R; x += S){
-      ctx.strokeStyle = x===0 ? 'rgba(255,255,255,.8)' : 'rgba(255,255,255,.22)';
-      ctx.beginPath(); ctx.moveTo(x, py-R); ctx.lineTo(x, py+R); ctx.stroke();
-    }
-    for(let y = Math.floor((py-R)/S)*S; y <= py+R; y += S){
-      ctx.strokeStyle = y===0 ? 'rgba(255,255,255,.8)' : 'rgba(255,255,255,.22)';
-      ctx.beginPath(); ctx.moveTo(px-R, y); ctx.lineTo(px+R, y); ctx.stroke();
-    }
-
-    // 3. Cell Labels + Pending Quorum Badge
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (const cell of heatmapCells) {
-      const wx = cell.cell_x * S;
-      const wy = -cell.cell_y * S;
-      ctx.save();
-      ctx.translate(wx, wy);
-      ctx.rotate(th);
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 12px system-ui';
-      ctx.fillText(`${Math.round(cell.live_rssi)} dBm`, 0, -4);
-      if (cell.pending_phones > 0) {
-        ctx.fillStyle = '#ffd54f'; ctx.font = 'bold 10px system-ui';
-        ctx.fillText(`(${cell.pending_phones}/5)`, 0, 10);
-      }
-      ctx.restore();
-    }
-
-    // 4. Best Wi-Fi Spot Beacon & Dashed Path
-    if (bestCell) {
-      const bx = bestCell.cell_x * S;
-      const by = -bestCell.cell_y * S;
-      const pulse = 18 + Math.sin(now / 220) * 6;
-
-      ctx.save();
-      ctx.setLineDash([8, 6]);
-      ctx.strokeStyle = '#69f0ae'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(bx, by); ctx.stroke();
-      ctx.restore();
-
-      ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(bx, by, pulse, 0, Math.PI * 2); ctx.stroke();
-
-      const distUnits = Math.hypot((bx - px)/S, (by - py)/S);
-      guideBox.textContent = distUnits < 0.6
-        ? `★ You are at the Best Wi-Fi Spot! (${bestCell.live_rssi} dBm)`
-        : `★ Best Wi-Fi: Cell (${bestCell.cell_x},${bestCell.cell_y}) · ${distUnits.toFixed(1)} units away · ${bestCell.live_rssi} dBm`;
-    }
-    ctx.restore();
-
-    // 5. Directional Arrow + Player Dot
-    if (bestCell) {
-      const bx = bestCell.cell_x * S, by = -bestCell.cell_y * S;
-      const relAngle = Math.atan2(bx - px, -(by - py)) - th;
-      ctx.save();
-      ctx.translate(sx, sy); ctx.rotate(relAngle);
-      ctx.fillStyle = '#69f0ae';
-      ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(7, -15); ctx.lineTo(-7, -15); ctx.closePath(); ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.fillStyle = '#ff1744'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI*2); ctx.fill(); ctx.stroke();
-
-    drawCompass(W - 54, document.getElementById('top').getBoundingClientRect().bottom + 52, 42);
-  }
-
-  const deg = ((th*180/Math.PI)%360+360)%360;
-  const pingTxt = (lastPingMs !== null ? `Ping ${lastPingMs}ms · ${lastMbps} Mbps` : 'No scan yet');
-  info.textContent = `${pingTxt} · Heading ${deg.toFixed(0)}° · Grid (${(px/S).toFixed(1)}, ${(-py/S).toFixed(1)})`;
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
+CampusDB.onLocation(l => { $('gps').textContent = l.text; if (Date.now() - lastScan > 60000) scan(); draw(); });
+CampusDB.startMap((m, recentre) => { map = m; $('me').onclick = recentre; draw(); }, fail);
+$('auto').onclick = () => { auto = !auto; $('auto').textContent = `Auto-scan ${auto ? 'on' : 'off'}`; };
+setInterval(scan, 60000);
+setInterval(refresh, 30000);
+refresh();
 </script>
 </body>
 </html>

@@ -11,7 +11,9 @@ HOTSPOT_PASS = "YOUR_HOTSPOT_PASSWORD"
 TARGET_SSID = "eduroam"
 
 DB_URL = "https://YOUR-PROJECT-default-rtdb.firebaseio.com"   # no trailing slash
-CELL_X, CELL_Y = 0, 0   # grid square where the ESP32 is standing
+# Only if the ESP32 stays in one place: its coordinates from Google Maps.
+# Leave as None if you carry it and tap "Measure signal here" on the phone.
+LAT, LNG = None, None
 
 UTC_OFFSET_SEC = 18000     # PKT = UTC+5 (5 * 3600 = 18000)
 SCAN_INTERVAL_SEC = 5      # Scan every 5 seconds
@@ -75,7 +77,7 @@ def append_csv(rec):
 def scan_aps(sta):
     ts, slot = get_timestamp_and_slot()
     return [{"time_slot": slot, "ssid": TARGET_SSID, "bssid": ":".join("%02X" % b for b in n[1]),
-             "timestamp": ts, "channel": n[2], "rssi": n[3], "cell_x": CELL_X, "cell_y": CELL_Y}
+             "timestamp": ts, "channel": n[2], "rssi": n[3], "lat": LAT, "lng": LNG}
             for n in sta.scan() if n[0] == TARGET_SSID.encode()]
 
 
@@ -86,11 +88,11 @@ def upload(readings):
     stamp = {".sv": "timestamp"}
     best = max(readings, key=lambda r: r["rssi"])
     update = {"latest": dict(best, epoch=stamp, source="esp32")}
-    for r in readings:
+    for r in (readings if LAT is not None else []):
         t = totals.setdefault(r["bssid"], [0, 0])
         t[0] += r["rssi"]
         t[1] += 1
-        key = "baseline/{}_{}_{}".format(CELL_X, CELL_Y, r["bssid"])
+        key = "baseline/{}_{}_{}".format(r["bssid"], int(LAT * 10000), int(LNG * 10000))
         update[key] = dict(r, rssi=round(t[0] / t[1], 1), epoch=stamp, source="esp32")
     res = urequests.patch(DB_URL + "/.json", data=json.dumps(update))
     print("Sent", len(readings), "APs, status", res.status_code)
