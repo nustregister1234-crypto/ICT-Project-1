@@ -1,0 +1,30 @@
+{
+  "rules": {
+    "baseline": {
+      ".read": true,
+      "$id": {
+        ".write": "newData.exists()",
+        ".validate": "newData.child('rssi').isNumber() && newData.child('rssi').val() >= -100 && newData.child('rssi').val() <= -10"
+      }
+    },
+    "latest": {
+      ".read": true,
+      ".write": "newData.exists()",
+      ".validate": "newData.child('rssi').isNumber() && newData.child('rssi').val() >= -100 && newData.child('rssi').val() <= -10"
+    },
+    "survey": {
+      ".read": true,
+      "$id": {
+        ".write": "!data.exists() && newData.exists()",
+        ".validate": "newData.child('rssi').isNumber() && newData.child('rssi').val() >= -100 && newData.child('rssi').val() <= -10"
+      }
+    },
+    "scans": {
+      ".read": true,
+      "$id": {
+        ".write": "newData.exists()",
+        ".validate": "newData.hasChildren(['ping','mbps','cell_x','cell_y','epoch','device_id'])"
+      }
+    }
+  }
+}

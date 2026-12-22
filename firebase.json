@@ -1,0 +1,4 @@
+{
+  "hosting": { "public": "public", "headers": [{ "source": "**", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }] },
+  "database": { "rules": "database.rules.json" }
+}

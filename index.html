@@ -38,11 +38,6 @@
   .status.ok{border-color:#00e676;color:#69f0ae}
   .status.warn{border-color:#ffd54f;color:#ffd54f}
 </style>
-<link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#0a1a2e">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
 </head>
 <body>
 <a id="eye" href="rssi.html">
@@ -51,7 +46,7 @@
 </a>
 
 <h1>Wi-Fi <span>Scanner</span></h1>
-<p class="sub">24/7 Crowdsourced Campus Heatmap &amp; Best Access Point Finder</p>
+<p class="sub">Crowdsourced Campus Heatmap &amp; Best Access Point Finder</p>
 
 <div class="login-box">
   <input id="username" type="text" placeholder="Student ID / Name (optional)" autocomplete="username">
@@ -69,7 +64,7 @@
   <div id="dbStatus" class="status"></div>
 </div>
 
-<script src="firebase_config.js"></script>
+<script src="campus_db.js"></script>
 <script>
   const deviceId = CampusDB.getDeviceId();
   const userInput = document.getElementById('username');
@@ -78,10 +73,10 @@
   const statusEl = document.getElementById('dbStatus');
   if (CampusDB.isConfigured()) {
     statusEl.className = 'status ok';
-    statusEl.textContent = `Firebase Cloud Connected · Device: ${deviceId}`;
+    statusEl.textContent = `Firebase · Device: ${deviceId}`;
   } else {
     statusEl.className = 'status warn';
-    statusEl.textContent = `Local Preview Mode (paste Firebase URL in firebase_config.js to go live 24/7)`;
+    statusEl.textContent = `Paste your Firebase Database URL in campus_db.js`;
   }
 
   async function enterGrid() {
@@ -98,6 +93,5 @@
   document.getElementById('scan').onclick = enterGrid;
   userInput.addEventListener('keydown', e => { if (e.key === 'Enter') enterGrid(); });
 </script>
-<script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
 </body>
 </html>

@@ -7,14 +7,13 @@
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#1565c0;font-family:system-ui,sans-serif;touch-action:none;color:#fff}
   canvas{display:block;width:100%;height:100%}
-  #map{position:fixed;inset:0;display:none;z-index:2}
+  #map{position:fixed!important;inset:0;width:100%;height:100%;display:none;z-index:2}
   #mapNotice{position:fixed;inset:0;display:none;z-index:3;background:rgba(10,25,50,.92);color:#fff;
              align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:24px;gap:12px}
   #hud{position:fixed;left:12px;top:12px;z-index:10;background:rgba(10,25,55,.82);padding:10px 13px;
        border-radius:12px;font-size:13px;line-height:1.45;max-width:calc(100vw - 145px);border:1px solid rgba(255,255,255,.2)}
   #guideBox{color:#69f0ae;font-weight:700;margin-top:2px}
   #quorumBox{color:#ffd54f;font-size:12px;margin-top:2px}
-  #netBox{color:#b3e5fc;font-size:12px;margin-top:2px}
   #toolbar{position:fixed;left:12px;top:116px;z-index:10;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100vw - 140px)}
   #toolbar button{padding:7px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.45);
                   background:rgba(10,25,55,.85);color:#fff;font-size:12px;font-weight:600;cursor:pointer}
@@ -34,11 +33,6 @@
   #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;background:#00e676;
          color:#000;font-weight:700;padding:10px 18px;border-radius:999px;font-size:13px;display:none;box-shadow:0 4px 18px rgba(0,0,0,.4)}
 </style>
-<link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#0a1a2e">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -46,7 +40,7 @@
 <div id="mapNotice">
   <h3 style="margin:0">Google Maps API Key Needed</h3>
   <p style="margin:0;max-width:340px;opacity:.85;font-size:14px">
-    Paste your Google Maps JavaScript API key into <code>GOOGLE_MAPS_API_KEY</code> inside <code>firebase_config.js</code> to display live campus maps.
+    Paste your Google Maps JavaScript API key into <code>GOOGLE_MAPS_API_KEY</code> inside <code>campus_db.js</code> to display live campus maps.
   </p>
   <button onclick="toggleMap()" style="padding:8px 16px;border-radius:8px;border:none;background:#29b6f6;color:#000;font-weight:700;cursor:pointer">Return to Compass Grid</button>
 </div>
@@ -55,23 +49,12 @@
   <div id="info">Initializing...</div>
   <div id="guideBox">Best Wi-Fi: loading heatmap...</div>
   <div id="quorumBox">5-Phone Quorum (1h window): waiting...</div>
-  <div id="netBox">Network: checking...</div>
 </div>
 
 <div id="toolbar">
-  <button id="btnAuto" class="active">Auto-Ping: ON</button>
-  <button id="btnPlace">Place me</button>
+  <button id="btnAuto" class="active">Auto-Scan: ON</button>
   <button id="btnMap">Google Maps</button>
-  <button id="btnDemo">Demo / Test 5-Phone Rule</button>
-</div>
-
-<div id="demoPanel">
-  <div style="font-weight:700;margin-bottom:4px">Test 5-Phone / 1-Hour Quorum</div>
-  <div id="devLabel" style="opacity:.85;margin-bottom:4px"></div>
-  <button id="btnSeed">Load Sample Campus APs</button>
-  <button id="btnNewPhone">New Phone ID + Send Weak (-82)</button>
-  <button id="btnNewPhoneStrong">New Phone ID + Send Strong (-46)</button>
-</div>
+  </div>
 
 <div class="pad" id="left"><button data-k="turnL">⟲</button><button data-k="turnR">⟳</button></div>
 <div class="pad" id="right"><button data-k="back">▼</button><button data-k="fwd">▲</button></div>
@@ -82,7 +65,7 @@
 </div>
 <div id="toast"></div>
 
-<script src="firebase_config.js"></script>
+<script src="campus_db.js"></script>
 <script>
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const info = document.getElementById('info');
@@ -104,19 +87,12 @@ const S = 60;
 let px = 0, py = 0, th = 0;
 let currentLat = null, currentLng = null;
 let lastPingMs = null, lastEstRssi = null;
-let anchored = false, anchorSource = '', placeMode = false, busy = false, wakeLock = null;
-let netState = { ok: null, reason: 'checking...' };
 let heatmapCells = [];
 let bestCell = null;
 
 let deviceId = CampusDB.getDeviceId();
 const username = localStorage.getItem('campus_username') || 'Guest';
 
-function updateDevLabel(){
-  const modeTag = CampusDB.isConfigured() ? 'Firebase Cloud' : 'Local Preview';
-  document.getElementById('devLabel').textContent = `${modeTag} · ${username} · ID: ${deviceId}`;
-}
-updateDevLabel();
 
 function showToast(msg, color='#00e676'){
   toastEl.textContent = msg;
@@ -127,10 +103,16 @@ function showToast(msg, color='#00e676'){
 }
 
 function rssiColor(r, alpha=1){
-  if (r > -60) return alpha < 1 ? `rgba(0,230,118,${alpha})` : '#00e676';
-  if (r > -75) return alpha < 1 ? `rgba(255,234,0,${alpha})` : '#ffea00';
-  return alpha < 1 ? `rgba(255,23,68,${alpha})` : '#ff1744';
+  const t = Math.max(0, Math.min(1, (r + 85) / 40));   // -85 cold, -45 hot
+  return `hsla(${240 * (1 - t)},95%,50%,${alpha})`;
 }
+let aps = [], located = false;
+cv.addEventListener('pointerdown', ev => {             // tap the grid to set where you are
+  const dx = ev.clientX - W/2, dy = ev.clientY - H*0.8;
+  px += dx*Math.cos(th) - dy*Math.sin(th);
+  py += dx*Math.sin(th) + dy*Math.cos(th);
+  located = true; submitScan();
+});
 
 function currentCell(){
   return { cx: Math.round(px / S), cy: Math.round(-py / S) };
@@ -141,7 +123,7 @@ let gMap = null, userMarker = null, mapOverlays = [], mapsReady = false;
 
 window.initMap = function(){
   mapsReady = true;
-  const center = { lat: currentLat || 33.6844, lng: currentLng || 73.0479 };
+  const center = CampusDB.location().pos || { lat: 33.6425, lng: 72.9903 };   // NUST H-12
   gMap = new google.maps.Map(mapEl, {
     center,
     zoom: 18,
@@ -157,6 +139,7 @@ window.initMap = function(){
     }
   });
   renderMapHeatmap();
+  CampusDB.attachLocation(gMap, userMarker);
 };
 CampusDB.loadGoogleMaps('initMap');
 
@@ -171,6 +154,7 @@ function renderMapHeatmap(){
     const circle = new google.maps.Circle({
       map: gMap,
       center: { lat: cell.lat, lng: cell.lng },
+      clickable: false,
       radius: 14,
       fillColor: rssiColor(cell.live_rssi),
       fillOpacity: 0.45,
@@ -191,25 +175,10 @@ function renderMapHeatmap(){
   });
 }
 
-if ('geolocation' in navigator) {
-  navigator.geolocation.watchPosition(pos => {
-    currentLat = pos.coords.latitude;
-    currentLng = pos.coords.longitude;
-    // Anchor to the shared grid when GPS is good enough (needs ORIGIN_LAT/LNG in config)
-    const g = CampusDB.gpsToGrid(currentLat, currentLng);
-    if (g && pos.coords.accuracy <= CAMPUS_CONFIG.GPS_MAX_ACCURACY_M) {
-      px = g.x * S; py = -g.y * S;
-      anchored = true; anchorSource = `GPS ±${Math.round(pos.coords.accuracy)}m`;
-    } else if (anchorSource.startsWith('GPS')) {
-      anchored = false; anchorSource = 'GPS too weak';
-    }
-    if (gMap && userMarker) {
-      const p = { lat: currentLat, lng: currentLng };
-      userMarker.setPosition(p);
-      gMap.panTo(p);
-    }
-  }, () => {}, { enableHighAccuracy: true });
-}
+CampusDB.onLocation(l => {
+  currentLat = l.lat;
+  currentLng = l.lng;
+});
 
 function toggleMap(){
   mapMode = !mapMode;
@@ -234,18 +203,19 @@ document.getElementById('btnMap').onclick = toggleMap;
 // --- Refresh Heatmap from Firebase ---
 async function refreshHeatmap(){
   try {
-    heatmapCells = await CampusDB.getHeatmap();
+    const m = await CampusDB.getMap();
+    heatmapCells = m.cells; aps = m.aps;
     computeBestSpot();
     if (mapMode && gMap) renderMapHeatmap();
   } catch (e) {
-    quorumBox.textContent = `Firebase error: ${e.message}`;
+    quorumBox.textContent = `Server error: ${e.message}`;
   }
 }
 
 function computeBestSpot(){
   if (!heatmapCells.length) {
     bestCell = null;
-    guideBox.textContent = 'Best Wi-Fi: No cells yet (tap Demo or record in RSSI Admin)';
+    guideBox.textContent = 'Best Wi-Fi: No cells yet (record in RSSI Admin)';
     return;
   }
   const cur = currentCell();
@@ -257,123 +227,35 @@ function computeBestSpot(){
   })[0];
 }
 
-// --- Continuous Ping & 5-Phone Quorum Submission ---
-function updateNetBox(){
-  const el = document.getElementById('netBox');
-  if (netState.ok === null) el.textContent = 'Network: checking...';
-  else el.textContent = (netState.unchecked ? '⚠ ' : netState.ok ? '✓ ' : '✗ ') + netState.reason;
-}
-CampusDB.checkCampusNetwork().then(r => { netState = r; updateNetBox(); });
-
-async function keepAwake(){
-  try {
-    if ('wakeLock' in navigator && autoPing && !document.hidden) wakeLock = await navigator.wakeLock.request('screen');
-  } catch (e) {}
-}
-document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
-keepAwake();
-
-async function submitVote(overrideScore = null, customDeviceId = null){
+// --- Real phone scans ---
+let scanning = false;
+async function submitScan(){
+  if (!located || scanning) return;
+  scanning = true;
   const cur = currentCell();
-  let score = overrideScore, pingMs = null;
-  const isDemo = overrideScore !== null;
-  if (!isDemo) {
-    if (document.hidden || busy) return;
-    const lim = CAMPUS_CONFIG.MAX_GRID_CELLS;
-    if (!anchored) { quorumBox.textContent = 'Not sharing: set your position (GPS needs ORIGIN in config, or tap "Place me")'; return; }
-    if (Math.abs(cur.cx) > lim || Math.abs(cur.cy) > lim) { quorumBox.textContent = 'Not sharing: you are outside the campus grid'; return; }
-    busy = true;
-    try {
-      netState = await CampusDB.checkCampusNetwork();
-      updateNetBox();
-      if (!netState.ok) { quorumBox.textContent = `Not sharing: ${netState.reason}`; return; }
-      const probe = await CampusDB.measureBrowserPing();
-      if (probe.offline) { quorumBox.textContent = 'Not sharing: no connection'; return; }
-      lastPingMs = probe.pingMs; lastEstRssi = probe.score;
-      score = probe.score; pingMs = probe.pingMs;
-    } finally { busy = false; }
-  }
-
   try {
-    const out = await CampusDB.submitCrowdReport({
-      cell_x: cur.cx,
-      cell_y: cur.cy,
-      lat: currentLat,
-      lng: currentLng,
-      device_id: customDeviceId || deviceId,
-      score,
-      ping_ms: pingMs
-    });
-    if (out.updated) {
-      showToast(`Heatmap Self-Updated at (${cur.cx},${cur.cy}) -> ${out.live_rssi} dBm (5 phones agreed!)`);
-    }
-    quorumBox.textContent = `Cell (${cur.cx},${cur.cy}) Quorum: ${out.pending_phones}/${out.required_phones} unique phones (1h) · Live: ${out.live_rssi} dBm`;
+    const s = await CampusDB.scanNetwork();
+    await CampusDB.submitScan({ ...s, device_id: deviceId, cell_x: cur.cx, cell_y: cur.cy, lat: currentLat, lng: currentLng });
+    lastPingMs = s.ping; lastMbps = s.mbps;
     await refreshHeatmap();
+    const c = heatmapCells.find(c => c.cell_x === cur.cx && c.cell_y === cur.cy);
+    quorumBox.textContent = c ? `Cell (${cur.cx},${cur.cy}): ${c.pending_phones}/${c.required_phones} phones (1h)` : `Scan saved. No ESP32 baseline at (${cur.cx},${cur.cy}).`;
   } catch (e) {
-    quorumBox.textContent = `Sync error: ${e.message}`;
+    quorumBox.textContent = `Scan failed: ${e.message}`;
   }
+  scanning = false;
 }
-
-setInterval(() => { if (autoPing) submitVote(); }, CAMPUS_CONFIG.PING_INTERVAL_SEC * 1000);
-setInterval(refreshHeatmap, 7000);
+let lastMbps = null;
+quorumBox.textContent = 'Tap the grid where you are standing to start scanning';
+setInterval(() => { if (autoPing) submitScan(); }, 60000);
+setInterval(refreshHeatmap, 30000);
 refreshHeatmap();
 
 // --- Toolbar & Demo Controls ---
 document.getElementById('btnAuto').onclick = e => {
   autoPing = !autoPing;
-  e.target.textContent = autoPing ? 'Auto-Ping: ON' : 'Auto-Ping: OFF';
+  e.target.textContent = autoPing ? 'Auto-Scan: ON' : 'Auto-Scan: OFF';
   e.target.classList.toggle('active', autoPing);
-  if (autoPing) keepAwake(); else if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
-};
-
-// "Place me": next tap on the grid sets your position (use indoors, where GPS is poor)
-function endPlace(){
-  placeMode = false;
-  const b = document.getElementById('btnPlace');
-  b.classList.remove('active'); b.textContent = 'Place me';
-}
-document.getElementById('btnPlace').onclick = () => {
-  if (mapMode) toggleMap();
-  placeMode = !placeMode;
-  const b = document.getElementById('btnPlace');
-  b.classList.toggle('active', placeMode);
-  b.textContent = placeMode ? 'Tap the grid...' : 'Place me';
-};
-cv.addEventListener('pointerdown', e => {
-  if (!placeMode || mapMode) return;
-  const dx = e.clientX - W / 2, dy = e.clientY - H * 0.8;   // offset from the player dot
-  const nx = px + dx * Math.cos(th) - dy * Math.sin(th);    // undo the grid's rotation
-  const ny = py + dx * Math.sin(th) + dy * Math.cos(th);
-  px = nx; py = ny;
-  anchored = true; anchorSource = 'placed by you';
-  endPlace();
-  const c = currentCell();
-  showToast(`Position set: cell (${c.cx}, ${c.cy})`);
-});
-
-document.getElementById('btnDemo').onclick = () => {
-  const p = document.getElementById('demoPanel');
-  p.style.display = p.style.display === 'block' ? 'none' : 'block';
-};
-
-document.getElementById('btnSeed').onclick = async () => {
-  await CampusDB.seedDemoCampus(currentLat || 33.6844, currentLng || 73.0479);
-  await refreshHeatmap();
-  showToast('Sample campus APs loaded into database!');
-};
-
-document.getElementById('btnNewPhone').onclick = async () => {
-  const simId = 'sim_phone_' + Math.random().toString(36).slice(2, 8);
-  deviceId = simId;
-  updateDevLabel();
-  await submitVote(-82, simId);
-};
-
-document.getElementById('btnNewPhoneStrong').onclick = async () => {
-  const simId = 'sim_phone_' + Math.random().toString(36).slice(2, 8);
-  deviceId = simId;
-  updateDevLabel();
-  await submitVote(-46, simId);
 };
 
 // --- Controls (Keyboard + Touch) ---
@@ -420,7 +302,7 @@ function frame(now){
 
   if (!mapMode) {
     ctx.setTransform(dpr,0,0,dpr,0,0);
-    ctx.fillStyle = '#1565c0'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = '#0b1020'; ctx.fillRect(0,0,W,H);
 
     const sx = W/2, sy = H*0.8, R = Math.hypot(W,H);
     ctx.save();
@@ -435,6 +317,11 @@ function frame(now){
       grad.addColorStop(1, rssiColor(cell.live_rssi, 0.0));
       ctx.fillStyle = grad;
       ctx.beginPath(); ctx.arc(wx, wy, S * 0.95, 0, Math.PI * 2); ctx.fill();
+    }
+
+    for (const a of aps) {
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(a.x*S, -a.y*S, 6, 0, Math.PI*2); ctx.fill();
+      ctx.font = 'bold 11px system-ui'; ctx.textAlign = 'center'; ctx.fillText('AP (est.)', a.x*S, -a.y*S - 12);
     }
 
     // 2. Grid Lines
@@ -458,11 +345,9 @@ function frame(now){
       ctx.rotate(th);
       ctx.fillStyle = '#fff'; ctx.font = 'bold 12px system-ui';
       ctx.fillText(`${Math.round(cell.live_rssi)} dBm`, 0, -4);
-      const sub = [cell.live_ping_ms != null ? `${cell.live_ping_ms}ms` : '',
-                   cell.pending_phones > 0 ? `(${cell.pending_phones}/5)` : ''].filter(Boolean).join(' ');
-      if (sub) {
+      if (cell.pending_phones > 0) {
         ctx.fillStyle = '#ffd54f'; ctx.font = 'bold 10px system-ui';
-        ctx.fillText(sub, 0, 10);
+        ctx.fillText(`(${cell.pending_phones}/5)`, 0, 10);
       }
       ctx.restore();
     }
@@ -507,12 +392,11 @@ function frame(now){
   }
 
   const deg = ((th*180/Math.PI)%360+360)%360;
-  const pingTxt = lastPingMs !== null ? `Ping ${lastPingMs}ms (~${lastEstRssi} dBm)` : 'Ping --';
-  info.textContent = `${pingTxt} · Heading ${deg.toFixed(0)}° · Grid (${(px/S).toFixed(1)}, ${(-py/S).toFixed(1)}) · ${anchored ? '📍 ' + anchorSource : 'position not set'}`;
+  const pingTxt = (lastPingMs !== null ? `Ping ${lastPingMs}ms · ${lastMbps} Mbps` : 'No scan yet');
+  info.textContent = `${pingTxt} · Heading ${deg.toFixed(0)}° · Grid (${(px/S).toFixed(1)}, ${(-py/S).toFixed(1)})`;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 </script>
-<script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
 </body>
 </html>

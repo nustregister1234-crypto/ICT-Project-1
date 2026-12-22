@@ -7,7 +7,7 @@
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#1565c0;font-family:system-ui,sans-serif;touch-action:none;color:#fff}
   canvas{display:block;width:100%;height:100%}
-  #map{position:fixed;inset:0;display:none;z-index:2}
+  #map{position:fixed!important;inset:0;width:100%;height:100%;display:none;z-index:2}
   #mapNotice{position:fixed;inset:0;display:none;z-index:3;background:rgba(10,25,50,.92);color:#fff;
              align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:24px;gap:12px}
   #hud{position:fixed;left:12px;top:12px;z-index:10;color:#fff;font-size:13px;background:rgba(10,25,55,.82);
@@ -27,11 +27,6 @@
   #navLinks a{color:#fff;text-decoration:none;font-size:13px;background:rgba(10,25,55,.8);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25)}
   @media (hover:none){#navLinks{bottom:96px}}
 </style>
-<link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#0a1a2e">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -39,7 +34,7 @@
 <div id="mapNotice">
   <h3 style="margin:0">Google Maps API Key Needed</h3>
   <p style="margin:0;max-width:340px;opacity:.85;font-size:14px">
-    Paste your Google Maps JavaScript API key into <code>GOOGLE_MAPS_API_KEY</code> inside <code>firebase_config.js</code> to view live campus GPS &amp; RSSI pins.
+    Paste your Google Maps JavaScript API key into <code>GOOGLE_MAPS_API_KEY</code> inside <code>campus_db.js</code> to view live campus GPS &amp; RSSI pins.
   </p>
   <button onclick="toggleMap()" style="padding:8px 16px;border-radius:8px;border:none;background:#29b6f6;color:#000;font-weight:700;cursor:pointer">Return to Compass Grid</button>
 </div>
@@ -52,13 +47,10 @@
 <div id="controls">
   <button id="toggleView">Google Maps</button>
   <select id="sourceMode">
-    <option value="auto">Auto (ESP32 Cloud → Phone Ping)</option>
-    <option value="esp32_fb">ESP32 via Firebase (/esp32_live)</option>
-    <option value="ping">Phone Browser Ping Proxy</option>
-    <option value="sim">Simulated RSSI</option>
+    <option value="esp32">ESP32 (latest reading)</option>
   </select>
   <button id="exportCsv">Export CSV</button>
-  <button id="clearData">Clear</button>
+  <button id="clearData">Clear my dots</button>
 </div>
 
 <div class="pad" id="left"><button data-k="turnL">⟲</button><button data-k="turnR">⟳</button></div>
@@ -70,7 +62,7 @@
   <a href="compass_grid.html">Live Heatmap</a>
 </div>
 
-<script src="firebase_config.js"></script>
+<script src="campus_db.js"></script>
 <script>
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const info = document.getElementById('info'), gpsInfo = document.getElementById('gpsInfo');
@@ -90,7 +82,7 @@ let px = 0, py = 0, th = 0;
 let currentLat = null, currentLng = null;
 let lastRssi = null, lastSource = 'ready';
 
-const marks = JSON.parse(localStorage.getItem('rssi_marks_fb') || '[]');
+const marks = JSON.parse(localStorage.getItem('rssi_marks_local') || '[]');
 
 function rssiColor(r){
   return r > -60 ? '#00e676' : r > -75 ? '#ffea00' : '#ff1744';
@@ -101,7 +93,7 @@ let gMap = null, userMarker = null, mapMarkers = [], mapsReady = false;
 
 window.initMap = function(){
   mapsReady = true;
-  const center = { lat: currentLat || 33.6844, lng: currentLng || 73.0479 };
+  const center = CampusDB.location().pos || { lat: 33.6425, lng: 72.9903 };   // NUST H-12
   gMap = new google.maps.Map(mapEl, {
     center,
     zoom: 18,
@@ -117,6 +109,7 @@ window.initMap = function(){
     }
   });
   marks.forEach(addMapPin);
+  CampusDB.attachLocation(gMap, userMarker);
 };
 CampusDB.loadGoogleMaps('initMap');
 
@@ -138,20 +131,11 @@ function addMapPin(m){
   mapMarkers.push(pin);
 }
 
-if ('geolocation' in navigator) {
-  navigator.geolocation.watchPosition(pos => {
-    currentLat = pos.coords.latitude;
-    currentLng = pos.coords.longitude;
-    gpsInfo.textContent = `GPS: ${currentLat.toFixed(5)}, ${currentLng.toFixed(5)} (±${Math.round(pos.coords.accuracy)}m)`;
-    if (gMap && userMarker) {
-      const p = { lat: currentLat, lng: currentLng };
-      userMarker.setPosition(p);
-      gMap.panTo(p);
-    }
-  }, err => {
-    gpsInfo.textContent = `GPS: ${err.message} (grid mode active)`;
-  }, { enableHighAccuracy: true });
-}
+CampusDB.onLocation(l => {
+  currentLat = l.lat;
+  currentLng = l.lng;
+  gpsInfo.textContent = l.text;
+});
 
 function toggleMap(){
   mapMode = !mapMode;
@@ -173,46 +157,18 @@ function toggleMap(){
 document.getElementById('toggleView').onclick = toggleMap;
 
 async function getReading(){
-  const mode = sourceModeEl.value;
-
-  if (mode === 'auto' || mode === 'esp32_fb') {
-    const esp = await CampusDB.getLatestEsp32Reading();
-    // Accept ESP32 reading if updated within last 30 seconds
-    if (esp && (!esp.epoch || (Date.now()/1000 - esp.epoch) < 30)) {
-      lastSource = 'ESP32-Firebase';
-      return esp;
-    }
-  }
-
-  if (mode === 'auto' || mode === 'ping') {
-    const probe = await CampusDB.measureBrowserPing();
-    lastSource = `phone-ping (${probe.pingMs}ms)`;
-    return {
-      ssid: CAMPUS_CONFIG.TARGET_SSID,
-      bssid: 'phone-browser',
-      channel: 0,
-      rssi: probe.score,
-      ping_ms: probe.pingMs,
-      timestamp: new Date().toISOString()
-    };
-  }
-
-  lastSource = 'simulated';
-  const d = Math.hypot(px, py) / S;
-  return {
-    ssid: CAMPUS_CONFIG.TARGET_SSID,
-    bssid: '00:00:00:00:00:00',
-    channel: 0,
-    rssi: Math.round(-45 - 3 * d + (Math.random() * 6 - 3)),
-    ping_ms: null,
-    timestamp: new Date().toISOString()
-  };
+  const esp = await CampusDB.getLatestEsp32Reading();
+  if (!esp || Date.now()/1000 - esp.epoch > 30) throw new Error('No ESP32 reading in the last 30 seconds');
+  lastSource = 'ESP32';
+  return esp;
 }
 
 async function measure(){
   const btn = document.getElementById('measure');
   btn.disabled = true; btn.textContent = 'Saving...';
-  const reading = await getReading();
+  let reading;
+  try { reading = await getReading(); }
+  catch (err) { alert(err.message); btn.disabled = false; btn.textContent = 'Retry measure'; return; }
   const now = new Date();
   const cx = Math.round(px / S), cy = Math.round(-py / S);
 
@@ -232,7 +188,7 @@ async function measure(){
   };
 
   marks.push(entry);
-  localStorage.setItem('rssi_marks_fb', JSON.stringify(marks));
+  localStorage.setItem('rssi_marks_local', JSON.stringify(marks));
   addMapPin(entry);
 
   try {
@@ -277,10 +233,9 @@ document.getElementById('exportCsv').addEventListener('click', async () => {
 
 document.getElementById('clearData').addEventListener('click', async () => {
   marks.length = 0;
-  localStorage.removeItem('rssi_marks_fb');
+  localStorage.removeItem('rssi_marks_local');
   mapMarkers.forEach(m => m.setMap(null));
   mapMarkers = [];
-  await CampusDB.clearAll();
 });
 
 // --- Grid & Compass Engine ---
@@ -360,6 +315,5 @@ function frame(now){
 }
 requestAnimationFrame(frame);
 </script>
-<script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
 </body>
 </html>
