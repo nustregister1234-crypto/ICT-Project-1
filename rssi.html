@@ -8,7 +8,7 @@
 </head>
 <body>
 <div id="map"></div>
-<div class="bar" id="top"><div class="card"><b id="status">Stand on a spot, then measure</b><div id="gps"></div></div></div>
+<div class="bar" id="top"><div class="card"><b id="status">Stand on a spot, then measure</b><div id="gps"></div><div id="live">ESP32: waiting...</div></div></div>
 <div class="bar" id="bottom">
 <div class="row"><button class="main" id="measure">Measure signal here</button></div>
 <div class="row"><button id="me">My location</button><button id="csv">Export CSV</button><button id="clear">Clear my dots</button></div>
@@ -27,6 +27,13 @@ function pin(m) {
 }
 CampusDB.onLocation(l => $('gps').textContent = l.text);
 CampusDB.startMap((m, recentre) => { map = m; $('me').onclick = recentre; marks.forEach(pin); }, fail);
+
+setInterval(async () => {
+  try {
+    const e = await CampusDB.getLatestEsp32Reading();
+    $('live').textContent = e && Date.now() / 1000 - e.epoch < 30 ? `ESP32: ${e.rssi} dBm` : 'ESP32: no fresh reading';
+  } catch { $('live').textContent = 'Database not reachable'; }
+}, 2000);
 
 $('measure').onclick = async () => {
   const l = CampusDB.location();

@@ -8,16 +8,16 @@
 </head>
 <body>
 <div id="map"></div>
-<div class="bar" id="top"><div class="card"><b id="best">Looking for the best Wi-Fi...</b><div id="status"></div><div id="gps"></div></div></div>
+<div class="bar" id="top"><div class="card"><b id="best">Looking for the best Wi-Fi...</b><div id="status"></div><div id="gps"></div><div class="legend"><span>Weak (-83 dBm)</span><i></i><span>Strong (-63)</span></div></div></div>
 <div class="bar" id="bottom">
-<div class="row"><button id="auto">Auto-scan on</button><button id="me">My location</button></div>
+<div class="row"><button id="auto">Auto-scan on</button><button id="me">My location</button><button id="data">Show readings</button></div>
 <div class="row"><a href="index.html">Home</a><a href="rssi.html">Measure signal</a></div></div>
 <script src="campus_db.js"></script>
+<script src="heat.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const fail = msg => $('status').textContent = msg;
 let map, shapes = [], cells = [], aps = [], auto = true, busy = false, lastScan = 0;
-const colour = r => `hsl(${240 * (1 - Math.max(0, Math.min(1, (r + 85) / 40)))},95%,50%)`;
 const metres = (a, b) => Math.hypot((b.lat - a.lat) * 110900, (b.lng - a.lng) * 92700);
 
 function draw() {
@@ -34,16 +34,17 @@ function draw() {
   }
   if (!map) return;
   shapes.forEach(s => s.setMap(null));
-  shapes = cells.map(c => {
-    const sw = CampusDB.fromCell(c.cell_x - .5, c.cell_y - .5), ne = CampusDB.fromCell(c.cell_x + .5, c.cell_y + .5);
-    return new google.maps.Rectangle({ map, clickable: false, bounds: { south: sw.lat, west: sw.lng, north: ne.lat, east: ne.lng },
-      fillColor: colour(c.live_rssi), fillOpacity: .45, strokeWeight: c === best ? 3 : 0, strokeColor: '#fff' });
-  }).concat(aps.map(a => new google.maps.Marker({ map, position: { lat: a.lat, lng: a.lng }, label: 'AP', title: 'Estimated access point' })));
+  shapes = [];
+  if (!best) return;
+  const h = heatImage(cells);
+  shapes.push(new google.maps.GroundOverlay(h.url, h.bounds, { map, clickable: false, opacity: .7 }));
+  shapes.push(new google.maps.Marker({ map, position: { lat: best.lat, lng: best.lng }, label: '★', title: 'Best signal' }));
+  aps.forEach(a => shapes.push(new google.maps.Marker({ map, position: { lat: a.lat, lng: a.lng }, label: 'AP', title: 'Estimated access point' })));
 }
 
 async function refresh() {
   try { const m = await CampusDB.getMap(); cells = m.cells; aps = m.aps; draw(); }
-  catch (e) { fail(CampusDB.isConfigured() ? `Database error: ${e.message}` : 'Database not set up yet'); }
+  catch (e) { fail(`Database error: ${e.message}`); }
 }
 
 async function scan() {
@@ -61,6 +62,13 @@ async function scan() {
 
 CampusDB.onLocation(l => { $('gps').textContent = l.text; if (Date.now() - lastScan > 60000) scan(); draw(); });
 CampusDB.startMap((m, recentre) => { map = m; $('me').onclick = recentre; draw(); }, fail);
+$('data').onclick = () => {
+  if (!map || !cells.length) return;
+  const box = new google.maps.LatLngBounds();
+  cells.forEach(c => box.extend({ lat: c.lat, lng: c.lng }));
+  google.maps.event.trigger(map, 'dragstart');   // stop following GPS
+  map.fitBounds(box);
+};
 $('auto').onclick = () => { auto = !auto; $('auto').textContent = `Auto-scan ${auto ? 'on' : 'off'}`; };
 setInterval(scan, 60000);
 setInterval(refresh, 30000);

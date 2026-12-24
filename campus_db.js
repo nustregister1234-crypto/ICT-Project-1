@@ -4,10 +4,10 @@ window.CAMPUS_CONFIG = {
   GOOGLE_MAPS_API_KEY: "AIzaSyAGy7boRw8ccLval2CKZB5TsSbAdH7oMKg"
 };
 window.CampusDB = (function () {
-  const MIN_PHONES = 5, WINDOW_MS = 3600000;   // set MIN_PHONES to 1 while testing
-  const NOW = { ".sv": "timestamp" };          // Firebase fills in server time (ms)
+  const MIN_PHONES = 5, WINDOW_MS = 3600000;   // phones needed in a square before they adjust it
+  const NOW = { ".sv": "timestamp" };          // Firebase fills in its time (ms)
   async function db(path, method = "GET", body) {
-    const url = CAMPUS_CONFIG.DATABASE_URL.replace(/\/$/, "") + "/" + path + ".json";
+    const url = CAMPUS_CONFIG.DATABASE_URL + "/" + path + ".json";
     const res = await fetch(url, { method, cache: "no-store", body: body && JSON.stringify(body) });
     if (!res.ok) throw new Error(`Firebase error ${res.status}`);
     return res.json();
@@ -77,7 +77,6 @@ window.CampusDB = (function () {
   }
   return {
     getDeviceId, scanNetwork, getMap, toCell, fromCell,
-    isConfigured: () => !CAMPUS_CONFIG.DATABASE_URL.includes("YOUR-PROJECT"),
     registerUser: async () => {},
     getTimeSlot: (d = new Date()) => { const h = d.getHours(); return h >= 5 && h < 12 ? "Morning" : h >= 12 && h < 17 ? "Afternoon" : h >= 17 && h < 21 ? "Evening" : "Night"; },
     submitScan: s => db(`scans/${s.cell_x}_${s.cell_y}_${s.device_id}`, "PUT", { ...s, epoch: NOW }),
@@ -100,15 +99,17 @@ window.CampusDB = (function () {
   const subs = [];
   let state = { pos: null, lat: null, lng: null, text: "Finding your location..." };
   const set = s => { state = s; subs.forEach(f => f(state)); };
+  let manual = false, lastGps = null;   // tapping the map overrides GPS
+  const gps = s => { lastGps = s; if (!manual) set(s); };
   if ("geolocation" in navigator) navigator.geolocation.watchPosition(
     p => {
       const { latitude: lat, longitude: lng, accuracy } = p.coords, good = accuracy <= MAX_ACC;
-      set({ pos: { lat, lng }, acc: accuracy, lat: good ? lat : null, lng: good ? lng : null,
-        text: `Location accurate to ${Math.round(accuracy)} m` + (good ? "" : " (too rough to save)") });
+      gps({ pos: { lat, lng }, acc: accuracy, lat: good ? lat : null, lng: good ? lng : null,
+        text: `Location accurate to ${Math.round(accuracy)} m` + (good ? "" : " (too rough: tap the map)") });
     },
-    e => set({ pos: null, lat: null, lng: null, text: `Location unavailable: ${e.message}` }),
+    e => gps({ pos: null, lat: null, lng: null, text: "GPS unavailable: tap the map where you are" }),
     { enableHighAccuracy: true, maximumAge: 0 });
-  else set({ ...state, text: "This browser has no location support" });
+  else set({ ...state, text: "No location support: tap the map" });
 
   Object.assign(window.CampusDB, {
     location: () => state,
@@ -116,13 +117,18 @@ window.CampusDB = (function () {
     startMap(ready, onFail) {
       window.initMap = () => {
         const map = new google.maps.Map(document.getElementById("map"), {
-          center: state.pos || { lat: 33.6425, lng: 72.9903 }, zoom: 19, mapTypeId: "hybrid",
+          center: state.pos || { lat: 33.6425, lng: 72.9903 }, zoom: 19, mapTypeId: "roadmap",
           disableDefaultUI: true, gestureHandling: "greedy", clickableIcons: false });
         const dot = new google.maps.Marker({ map, zIndex: 999, visible: false, icon: {
           path: google.maps.SymbolPath.CIRCLE, scale: 9, fillColor: "#29b6f6", fillOpacity: 1, strokeColor: "#fff", strokeWeight: 3 } });
         let follow = true;
         map.addListener("dragstart", () => follow = false);
-        const recentre = () => { follow = true; if (state.pos) map.panTo(state.pos); };
+        const recentre = () => { manual = false; follow = true; if (lastGps) set(lastGps); if (state.pos) map.panTo(state.pos); };
+        map.addListener("click", e => {
+          const lat = e.latLng.lat(), lng = e.latLng.lng();
+          manual = true; follow = false;
+          set({ pos: { lat, lng }, lat, lng, text: "Position set by tapping the map" });
+        });
         this.onLocation(l => {
           dot.setVisible(!!l.pos);
           if (!l.pos) return;

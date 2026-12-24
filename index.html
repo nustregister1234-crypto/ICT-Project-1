@@ -77,13 +77,8 @@
   userInput.value = localStorage.getItem('campus_username') || '';
 
   const statusEl = document.getElementById('dbStatus');
-  if (CampusDB.isConfigured()) {
-    statusEl.className = 'status ok';
-    statusEl.textContent = `Firebase · Device: ${deviceId}`;
-  } else {
-    statusEl.className = 'status warn';
-    statusEl.textContent = `Paste your Firebase Database URL in campus_db.js`;
-  }
+  statusEl.className = 'status ok';
+  statusEl.textContent = `Firebase · Device: ${deviceId}`;
 
   async function enterGrid() {
     const username = userInput.value.trim() || ('Student_' + deviceId.slice(-4));

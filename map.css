@@ -9,3 +9,5 @@ html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif;
 .row>*{flex:1;min-height:46px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.35);border-radius:10px;background:rgba(10,25,55,.94);color:#fff;font:600 14px system-ui,sans-serif;text-decoration:none;cursor:pointer}
 .row>.main{background:#d50032}
 .row>:disabled{opacity:.6}
+.legend{display:flex;align-items:center;gap:6px;font-size:12px}
+.legend i{flex:1;height:8px;border-radius:4px;background:linear-gradient(90deg,#1e3cc8,#00aabe,#3cc83c,#ffdc00,#ff8200,#dc0014)}
