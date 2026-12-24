@@ -1,6 +1,6 @@
 window.CAMPUS_CONFIG = {
   TARGET_SSID: "eduroam",
-  DATABASE_URL: "https://YOUR-PROJECT-default-rtdb.firebaseio.com",   // <-- paste yours
+  DATABASE_URL: "https://ict-project-3d0dc-default-rtdb.firebaseio.com",
   GOOGLE_MAPS_API_KEY: "AIzaSyAGy7boRw8ccLval2CKZB5TsSbAdH7oMKg"
 };
 window.CampusDB = (function () {
